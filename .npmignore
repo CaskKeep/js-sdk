@@ -1,0 +1,26 @@
+# Once this file exists, npm uses it instead of .gitignore.
+# package.json "files" still allowlists dist/ and README.md.
+# LICENSE, README, and package.json are always packed.
+
+# Sources and tests. Consumers get the built dist/.
+src/
+tests/
+
+# Tooling
+tsconfig.json
+*.tsbuildinfo
+
+# Dependencies and pack artifacts
+node_modules/
+*.tgz
+
+# Local env and OS
+.env
+.env.*
+*.log
+npm-debug.log*
+.DS_Store
+coverage/
+.npm/
+.git/
+.github/

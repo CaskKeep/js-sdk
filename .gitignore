@@ -1,0 +1,15 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# npm pack output
+*.tgz
+
+# local env and OS
+.env
+.env.*
+*.log
+npm-debug.log*
+.DS_Store
+coverage/
+.npm/
