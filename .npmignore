@@ -1,5 +1,5 @@
 # Once this file exists, npm uses it instead of .gitignore.
-# package.json "files" still allowlists dist/ and README.md.
+# package.json "files" still allowlists dist/, README.md, CHANGELOG.md, and LICENSE.
 # LICENSE, README, and package.json are always packed.
 
 # Sources and tests. Consumers get the built dist/.

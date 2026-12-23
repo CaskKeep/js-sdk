@@ -6,7 +6,7 @@ import { MAX_OBJECT_BYTES, SINGLE_PUT_LIMIT } from '../internal/limits.js';
 import { metadataHeader } from '../internal/metadata.js';
 import { partRanges } from '../internal/parts.js';
 import { objectPath, withQuery } from '../internal/paths.js';
-import { requestJson, requestPublic, requestStorage } from '../internal/request.js';
+import { requestJson, requestPublic, requestStorage, requestStorageStream, storageResponseError, storageText } from '../internal/request.js';
 import { xmlObjects, xmlParts, xmlUploadId } from '../internal/xml.js';
 import { readDeployResult, sitePath, type DeployResult } from './sites.js';
 
@@ -38,6 +38,10 @@ export type ObjectHead = {
 
 export type ObjectBody = ObjectHead & {
   readonly bytes: Uint8Array;
+};
+
+export type ObjectStream = ObjectHead & {
+  readonly body: ReadableStream<Uint8Array>;
 };
 
 export type PutObjectInput = {
@@ -90,16 +94,24 @@ export async function headObject(client: Client, bucket: string, key: string): P
     headers: { authorization: `Bearer ${client.apiKey}` },
   });
   if (response.status === 404) return null;
-  if (!response.ok) {
-    const text = await response.text();
-    throw caskkeepError(response.status, 'request_failed', text.trim().slice(0, 300) || 'Request failed.');
-  }
+  if (!response.ok) throw await storageResponseError(response);
   return { cid: requireCid(response.headers), sizeBytes: contentLength(response.headers) };
 }
 
 export async function getObject(client: Client, bucket: string, key: string): Promise<ObjectBody> {
   const response = await requestStorage(client, { method: 'GET', path: objectPath(bucket, key) });
   return { cid: requireCid(response.headers), sizeBytes: response.bytes.byteLength, bytes: response.bytes };
+}
+
+/** Streams the object body. Use this when the file should not sit in memory. */
+export async function getObjectStream(client: Client, bucket: string, key: string): Promise<ObjectStream> {
+  const response = await requestStorageStream(client, { method: 'GET', path: objectPath(bucket, key) });
+  if (!response.body) throw caskkeepError(502, 'invalid_response', 'The storage response had no body.');
+  return {
+    cid: requireCid(response.headers),
+    sizeBytes: contentLength(response.headers),
+    body: response.body,
+  };
 }
 
 export async function deleteObject(client: Client, bucket: string, key: string): Promise<void> {
@@ -111,7 +123,7 @@ export async function listObjects(client: Client, bucket: string, prefix = '', m
     method: 'GET',
     path: withQuery(objectPath(bucket, ''), { prefix, 'max-keys': String(maxKeys) }),
   });
-  return xmlObjects(response.text);
+  return xmlObjects(storageText(response.bytes));
 }
 
 async function createUpload(
@@ -126,7 +138,8 @@ async function createUpload(
     path: withQuery(objectPath(input.bucket, input.key), { uploads: '' }),
     headers,
   });
-  return { uploadId: xmlUploadId(response.text), parts: xmlParts(response.text) };
+  const text = storageText(response.bytes);
+  return { uploadId: xmlUploadId(text), parts: xmlParts(text) };
 }
 
 async function uploadPart(
@@ -262,7 +275,7 @@ export async function deploySite(
         },
         body: await sliceBytes(file.body, 0, byteCount(file.body)),
       });
-      parts[index] = { partNumber: index + 1, etag: readString(readObject(JSON.parse(response.text) as unknown, 'Deploy file'), 'etag') };
+      parts[index] = { partNumber: index + 1, etag: readString(readObject(JSON.parse(storageText(response.bytes)) as unknown, 'Deploy file'), 'etag') };
     }
   };
   await Promise.all(Array.from({ length: Math.min(DEPLOY_CONCURRENCY, input.files.length) }, worker));

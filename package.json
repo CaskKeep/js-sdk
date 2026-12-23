@@ -1,13 +1,24 @@
 {
   "name": "@caskkeep/sdk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "API client for storing files, importing CARs, pinning CIDs, and publishing IPNS names on Caskkeep.",
   "license": "MIT",
-  "type": "module",
+  "homepage": "https://docs.caskkeep.com/sdk",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/CaskKeep/js-sdk.git"
   },
+  "bugs": {
+    "url": "https://caskkeep.com/contact"
+  },
+  "keywords": [
+    "caskkeep",
+    "s3",
+    "ipfs",
+    "storage",
+    "sdk"
+  ],
+  "type": "module",
   "publishConfig": {
     "access": "public"
   },
@@ -27,7 +38,9 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",

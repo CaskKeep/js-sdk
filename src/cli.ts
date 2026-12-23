@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
-import { openAsBlob } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { createWriteStream, openAsBlob } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 import { createClient, type Client } from './client.js';
 import { isCaskkeepError } from './errors.js';
@@ -12,8 +14,9 @@ import { createBucket, deleteBucket, listBuckets, renameBucket } from './resourc
 import { deleteFile, listFiles, moveFile, renameFile } from './resources/files.js';
 import { health } from './resources/health.js';
 import { cancelPin, listPins, pinCids, retryPin } from './resources/imports.js';
+import { readGateway, setAnnounce, setReadableUrls, signGatewayLink } from './resources/gateway.js';
 import { createIpns, deleteIpns, listIpns, pointIpns } from './resources/ipns.js';
-import { deleteObject, getObject, headObject, importCar, listObjects, putSignedUrl } from './resources/objects.js';
+import { deleteObject, getObjectStream, headObject, importCar, listObjects, putSignedUrl } from './resources/objects.js';
 import { upload } from './resources/upload.js';
 import { searchFiles, setFileMetadata } from './resources/search.js';
 import { listUploadLinks, revokeUploadLink, signUpload } from './resources/sign.js';
@@ -59,6 +62,7 @@ async function run(cask: Client, command: string, args: readonly string[]): Prom
   if (command === 'put-signed') return putSigned(args);
   if (command === 'pins') return pins(cask, args);
   if (command === 'ipns') return ipns(cask, args);
+  if (command === 'gateway') return gateway(cask, args);
   throw new Error(`Unknown command ${command}. Run caskkeep help.`);
 }
 
@@ -147,10 +151,11 @@ async function car(cask: Client, args: readonly string[]): Promise<void> {
 }
 
 async function get(cask: Client, args: readonly string[]): Promise<void> {
-  const object = await getObject(cask, required(args[0], 'bucket'), required(args[1], 'object key'));
+  const object = await getObjectStream(cask, required(args[0], 'bucket'), required(args[1], 'object key'));
   const output = args[2];
-  if (output) await writeFile(output, object.bytes);
-  else process.stdout.write(object.bytes);
+  const source = Readable.fromWeb(object.body as import('node:stream/web').ReadableStream);
+  if (output) await pipeline(source, createWriteStream(output));
+  else await pipeline(source, process.stdout);
   process.stderr.write(`${object.cid}\n`);
 }
 
@@ -264,6 +269,36 @@ async function ipns(cask: Client, args: readonly string[]): Promise<void> {
   throw new Error('Use ipns list, create <label>, point <id> <cid>, or delete <id>.');
 }
 
+async function gateway(cask: Client, args: readonly string[]): Promise<void> {
+  const action = args[0];
+  if (action === undefined || action === 'show') {
+    writeJson(await readGateway(cask));
+    return;
+  }
+  if (action === 'readable') {
+    const hostname = required(args[1], 'hostname');
+    const bucket = required(args[2], 'bucket or off');
+    writeJson(await setReadableUrls(cask, hostname, bucket === 'off' ? null : bucket));
+    return;
+  }
+  if (action === 'sign') {
+    const cid = required(args[1], 'cid');
+    const path = args[2];
+    const expires = args[3] === undefined ? undefined : Number(args[3]);
+    if (expires !== undefined && !Number.isInteger(expires)) throw new Error('expires seconds must be an integer.');
+    writeJson(await signGatewayLink(cask, { cid, ...(path === undefined ? {} : { path }), ...(expires === undefined ? {} : { expiresIn: expires }) }));
+    return;
+  }
+  if (action === 'announce') {
+    const fileId = required(args[1], 'file id');
+    const flag = required(args[2], 'on or off');
+    if (flag !== 'on' && flag !== 'off') throw new Error('Use gateway announce <file id> on|off.');
+    await setAnnounce(cask, fileId, flag === 'on');
+    return;
+  }
+  throw new Error('Use gateway, gateway readable <hostname> <bucket|off>, gateway sign <cid> [path] [expires], or gateway announce <file id> on|off.');
+}
+
 function client(): Client {
   const apiKey = process.env['CASKKEEP_API_KEY'];
   if (!apiKey) throw new Error('Set CASKKEEP_API_KEY to the key from the Developers page.');
@@ -327,6 +362,10 @@ The key's access on the Developers page decides which commands succeed.
   caskkeep ipns create <label>
   caskkeep ipns point <id> <cid>
   caskkeep ipns delete <id>
+  caskkeep gateway
+  caskkeep gateway readable <hostname> <bucket|off>
+  caskkeep gateway sign <cid> [path] [expires seconds]
+  caskkeep gateway announce <file id> on|off
 `;
 }
 

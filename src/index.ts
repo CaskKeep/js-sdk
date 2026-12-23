@@ -12,6 +12,7 @@ export {
   importCar,
   headObject,
   getObject,
+  getObjectStream,
   deleteObject,
   listObjects,
   putSignedUrl,
@@ -21,6 +22,7 @@ export {
   type ObjectRef,
   type ObjectHead,
   type ObjectBody,
+  type ObjectStream,
   type PutObjectInput,
 } from './resources/objects.js';
 export { upload, type UploadInput } from './resources/upload.js';
@@ -36,3 +38,14 @@ export {
 } from './resources/sign.js';
 export { pinCids, listPins, cancelPin, retryPin, type ImportJob, type ImportResult, type ImportStatus } from './resources/imports.js';
 export { listIpns, createIpns, pointIpns, deleteIpns, type IpnsName, type IpnsList } from './resources/ipns.js';
+export {
+  readGateway,
+  saveGateway,
+  setReadableUrls,
+  signGatewayLink,
+  setAnnounce,
+  type GatewaySettings,
+  type GatewaySettingsUpdate,
+  type GatewayDomain,
+  type SignedGatewayLink,
+} from './resources/gateway.js';
