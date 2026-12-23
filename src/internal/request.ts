@@ -30,20 +30,24 @@ export type StorageRequest = {
 export type StorageResponse = {
   readonly status: number;
   readonly headers: Headers;
-  readonly text: string;
   readonly bytes: Uint8Array;
 };
 
 export async function requestStorage(client: Client, request: StorageRequest): Promise<StorageResponse> {
-  const headers = new Headers(request.headers);
-  const token = request.apiKey ?? client.apiKey;
-  if (token.length > 0) headers.set('authorization', `Bearer ${token}`);
-  if (!headers.has('accept')) headers.set('accept', '*/*');
-  const response = await client.fetchImpl(client.origin + request.path, requestInit(request.method, headers, request.body));
+  const response = await sendStorage(client, request);
+  if (!response.ok) throw await storageResponseError(response);
   const bytes = new Uint8Array(await response.arrayBuffer());
-  const text = new TextDecoder().decode(bytes);
-  if (!response.ok) throw storageFailure(response.status, text);
-  return { status: response.status, headers: response.headers, text, bytes };
+  return { status: response.status, headers: response.headers, bytes };
+}
+
+export async function requestStorageStream(client: Client, request: StorageRequest): Promise<Response> {
+  const response = await sendStorage(client, request);
+  if (!response.ok) throw await storageResponseError(response);
+  return response;
+}
+
+export function storageText(bytes: Uint8Array): string {
+  return new TextDecoder().decode(bytes);
 }
 
 export async function requestPublic(url: string, body: Uint8Array, contentType: string, fetchImpl: typeof fetch): Promise<Headers> {
@@ -55,6 +59,26 @@ export async function requestPublic(url: string, body: Uint8Array, contentType: 
   const text = await response.text();
   if (!response.ok) throw storageFailure(response.status, text);
   return response.headers;
+}
+
+export async function storageResponseError(response: Response): Promise<CaskkeepError> {
+  const text = await response.text();
+  if (text.trim().length > 0) return storageFailure(response.status, text);
+  return storageStatusError(response.status);
+}
+
+export function storageFailure(status: number, text: string): CaskkeepError {
+  const xml = xmlError(text);
+  if (xml) return caskkeepError(status, xml.code, xml.message);
+  return jsonFailure(status, parseJson(text), text);
+}
+
+async function sendStorage(client: Client, request: StorageRequest): Promise<Response> {
+  const headers = new Headers(request.headers);
+  const token = request.apiKey ?? client.apiKey;
+  if (token.length > 0) headers.set('authorization', `Bearer ${token}`);
+  if (!headers.has('accept')) headers.set('accept', '*/*');
+  return client.fetchImpl(client.origin + request.path, requestInit(request.method, headers, request.body));
 }
 
 async function readJsonBody(response: Response): Promise<unknown> {
@@ -85,10 +109,13 @@ function jsonFailure(status: number, parsed: unknown, text: string): CaskkeepErr
   return caskkeepError(status, 'request_failed', text.trim().slice(0, 300) || 'Request failed.');
 }
 
-function storageFailure(status: number, text: string): CaskkeepError {
-  const xml = xmlError(text);
-  if (xml) return caskkeepError(status, xml.code, xml.message);
-  return jsonFailure(status, parseJson(text), text);
+function storageStatusError(status: number): CaskkeepError {
+  if (status === 401) return caskkeepError(401, 'unauthorized', 'API key is invalid or revoked.');
+  if (status === 403) return caskkeepError(403, 'AccessDenied', 'Access denied.');
+  if (status === 404) return caskkeepError(404, 'NoSuchKey', 'The object key is not stored.');
+  if (status === 429) return caskkeepError(429, 'rate_limited', 'Too many attempts. Try again later.');
+  if (status >= 500) return caskkeepError(status, 'InternalError', 'Storage request failed.');
+  return caskkeepError(status, 'request_failed', 'Request failed.');
 }
 
 function isErrorBody(value: unknown): value is { error: { code: string; message: string } } {
